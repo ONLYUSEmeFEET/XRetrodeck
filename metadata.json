@@ -1,0 +1,6 @@
+{
+  "name": "XRetroDeck",
+  "description": "Lightweight RetroArch web emulator for Xbox One Edge with Google Drive ROM & save sync, controller navigation, and local IndexedDB caching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
