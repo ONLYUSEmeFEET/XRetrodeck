@@ -5,18 +5,24 @@
     color-scheme: dark;
   }
 
-  html,
-  body,
-  #root {
+  html {
+    background-color: #0d1014;
+    overscroll-behavior-y: none;
+  }
+
+  body {
     min-height: 100%;
     background-color: #0d1014;
     color: #f1f5f9;
     font-family: 'Public Sans', system-ui, -apple-system, sans-serif;
     letter-spacing: 0.01em;
     -webkit-font-smoothing: antialiased;
-    overscroll-behavior: none;
-    overflow-x: hidden;
+    overflow-x: clip;
     touch-action: manipulation;
+  }
+
+  #root {
+    min-height: 100vh;
   }
 
   h1,

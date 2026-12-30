@@ -16,14 +16,14 @@ export function ControllerFooterHint({ gamepad, hintX, hintY }: ControllerFooter
           <span className="truncate">
             {gamepad.connected
               ? `Controller: ${gamepad.name}`
-              : 'Press any button on your Xbox controller to wake input'}
+              : 'Press any Xbox button to wake controller · Mouse & keyboard ready'}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 font-mono-tabular text-slate-300">
           <span>A Select</span>
           <span aria-hidden="true" className="text-slate-600">·</span>
-          <span>B Back</span>
+          <span>B / Esc Back</span>
           {hintX && (
             <>
               <span aria-hidden="true" className="text-slate-600">·</span>
@@ -37,7 +37,7 @@ export function ControllerFooterHint({ gamepad, hintX, hintY }: ControllerFooter
             </>
           )}
           <span aria-hidden="true" className="text-slate-600">·</span>
-          <span>LB / RB Switch Tab</span>
+          <span>LB / RB · Alt+1–5 Tabs</span>
         </div>
       </div>
     </footer>

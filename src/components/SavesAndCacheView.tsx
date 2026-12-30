@@ -1,5 +1,16 @@
 import { useRef, useState } from 'react';
-import { Cloud, CloudUpload, Cpu, Download, Folder, FolderSync, HardDrive, Trash2, Upload } from 'lucide-react';
+import {
+  AlertTriangle,
+  Cloud,
+  CloudUpload,
+  Cpu,
+  Download,
+  Folder,
+  FolderSync,
+  HardDrive,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import {
   formatBytes,
   formatDateTime,
@@ -22,6 +33,7 @@ import { downloadDriveFile, listDriveFolder, uploadSaveToDrive } from '../lib/dr
 import {
   loadPinnedBiosFolder,
   loadPinnedSavesFolder,
+  recordCoreSyncEvent,
   savePinnedBiosFolder,
   savePinnedSavesFolder,
 } from '../lib/preferences';
@@ -36,7 +48,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { DriveFolderPickerModal } from './DriveFolderPickerModal';
 
 interface SavesAndCacheViewProps {
-  accessToken: string;
+  accessToken: string | null;
   prefs: ControllerPreferences;
   onPrefsChange: (next: ControllerPreferences) => void;
   saves: CachedSaveSummary[];
@@ -53,6 +65,8 @@ interface SavesAndCacheViewProps {
   };
   onRefreshCache: () => Promise<void>;
   onAuthExpired: () => void;
+  onReconnectDrive: () => void;
+  onResolveConflict: (save: CachedSaveSummary) => void;
   onOpenCoreDownloader: () => void;
 }
 
@@ -66,6 +80,8 @@ export function SavesAndCacheView({
   stats,
   onRefreshCache,
   onAuthExpired,
+  onReconnectDrive,
+  onResolveConflict,
   onOpenCoreDownloader,
 }: SavesAndCacheViewProps) {
   const [notice, setNotice] = useState<string | null>(null);
@@ -86,12 +102,20 @@ export function SavesAndCacheView({
   const biosInputRef = useRef<HTMLInputElement | null>(null);
 
   const installedCoreBytes = cores.reduce((sum, c) => sum + c.size, 0);
-  const pendingSaves = saves.filter((s) => s.syncStatus !== 'synced');
+  const conflictSaves = saves.filter((s) => s.syncStatus === 'conflict');
+  const pendingSaves = saves.filter(
+    (s) => s.syncStatus !== 'synced' && s.syncStatus !== 'conflict'
+  );
   const limitBytes = Math.max(128, prefs.cacheLimitMb) * 1024 * 1024;
   const budgetPct = Math.min(100, Math.round((stats.cacheBytes / limitBytes) * 100));
 
   const handleConfirmSyncToDrive = async () => {
     if (!saveToSync) return;
+    if (!accessToken) {
+      setSaveToSync(null);
+      onReconnectDrive();
+      return;
+    }
     setSyncBusy(true);
     try {
       const fullSave = await getCachedSave(saveToSync.id);
@@ -137,6 +161,11 @@ export function SavesAndCacheView({
 
   const handleConfirmBatchSync = async () => {
     if (pendingSaves.length === 0) return;
+    if (!accessToken) {
+      setConfirmBatchSync(false);
+      onReconnectDrive();
+      return;
+    }
     setSyncBusy(true);
     let syncedCount = 0;
     try {
@@ -203,6 +232,10 @@ export function SavesAndCacheView({
 
   const handleSyncBiosFromDrive = async () => {
     if (!pinnedBiosFolder) return;
+    if (!accessToken) {
+      onReconnectDrive();
+      return;
+    }
     setBiosSyncBusy(true);
     setNotice(`Scanning Drive folder "${pinnedBiosFolder.name}" for BIOS files...`);
     let synced = 0;
@@ -251,12 +284,14 @@ export function SavesAndCacheView({
     savePinnedSavesFolder(null);
     setPinnedSavesFolder(null);
     setNotice('Reset Google Drive Saves folder to default (XRetroDeck Saves).');
+    void onRefreshCache();
   };
 
   const handleUnpinBiosFolder = () => {
     savePinnedBiosFolder(null);
     setPinnedBiosFolder(null);
     setNotice('Unpinned Google Drive BIOS folder.');
+    void onRefreshCache();
   };
 
   const handleUploadLocalBios = async (fileList: FileList | null) => {
@@ -332,11 +367,13 @@ export function SavesAndCacheView({
               <button
                 type="button"
                 data-focusable="true"
-                onClick={() => setConfirmBatchSync(true)}
+                onClick={() => (accessToken ? setConfirmBatchSync(true) : onReconnectDrive())}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#107C10] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#169C16] whitespace-nowrap"
               >
                 <CloudUpload className="h-4 w-4" />
-                Sync Pending ({pendingSaves.length})
+                {accessToken
+                  ? `Sync Pending (${pendingSaves.length})`
+                  : `Reconnect to Sync (${pendingSaves.length})`}
               </button>
             )}
             <button
@@ -420,6 +457,34 @@ export function SavesAndCacheView({
         </div>
       </section>
 
+      {conflictSaves.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-500/10 px-5 py-4 text-xs text-amber-200">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-semibold text-amber-100">
+                {conflictSaves.length} battery save conflict
+                {conflictSaves.length === 1 ? '' : 's'} detected
+              </div>
+              <p className="mt-0.5 text-amber-200/80">
+                Both this device and Google Drive have newer changes. Resolve each conflict below
+                before auto-sync resumes for those games.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-focusable="true"
+            onClick={() =>
+              accessToken ? onResolveConflict(conflictSaves[0]) : onReconnectDrive()
+            }
+            className="rounded-lg border border-amber-400/40 bg-amber-500/20 px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-500/30 whitespace-nowrap shrink-0"
+          >
+            {accessToken ? 'Resolve First Conflict' : 'Reconnect to Resolve'}
+          </button>
+        </div>
+      )}
+
       {notice && (
         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300">
           {notice}
@@ -464,32 +529,50 @@ export function SavesAndCacheView({
                     ·{' '}
                     <span
                       className={
-                        save.syncStatus === 'synced'
-                          ? 'text-emerald-400'
-                          : save.syncStatus === 'local-ahead'
-                            ? 'text-amber-300'
-                            : 'text-slate-300'
+                        save.syncStatus === 'conflict'
+                          ? 'text-amber-300 font-semibold'
+                          : save.syncStatus === 'synced'
+                            ? 'text-emerald-400'
+                            : save.syncStatus === 'local-ahead'
+                              ? 'text-amber-300'
+                              : 'text-slate-300'
                       }
                     >
-                      {save.syncStatus === 'synced'
-                        ? 'In sync'
-                        : save.syncStatus === 'local-ahead'
-                          ? 'Local newer'
-                          : 'Local only'}
+                      {save.syncStatus === 'conflict'
+                        ? 'Conflict — choose version'
+                        : save.syncStatus === 'synced'
+                          ? 'In sync'
+                          : save.syncStatus === 'local-ahead'
+                            ? 'Local newer'
+                            : 'Local only'}
                     </span>
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    data-focusable="true"
-                    onClick={() => setSaveToSync(save)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#107C10] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#169C16]"
-                  >
-                    <CloudUpload className="h-3.5 w-3.5" />
-                    Sync to Drive
-                  </button>
+                  {save.syncStatus === 'conflict' ? (
+                    <button
+                      type="button"
+                      data-focusable="true"
+                      onClick={() =>
+                        accessToken ? onResolveConflict(save) : onReconnectDrive()
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {accessToken ? 'Resolve Conflict' : 'Reconnect to Resolve'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-focusable="true"
+                      onClick={() => (accessToken ? setSaveToSync(save) : onReconnectDrive())}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#107C10] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#169C16]"
+                    >
+                      <CloudUpload className="h-3.5 w-3.5" />
+                      {accessToken ? 'Sync to Drive' : 'Reconnect to Sync'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     data-focusable="true"
@@ -546,7 +629,7 @@ export function SavesAndCacheView({
             <button
               type="button"
               data-focusable="true"
-              onClick={() => setFolderPickerTarget('saves')}
+              onClick={() => (accessToken ? setFolderPickerTarget('saves') : onReconnectDrive())}
               className="rounded-lg bg-[#1D232E] border border-white/15 px-3.5 py-2 text-xs font-medium text-white hover:bg-[#252D3B] whitespace-nowrap"
             >
               {pinnedSavesFolder ? 'Change Saves Folder' : 'Set Saves Folder'}
@@ -584,7 +667,7 @@ export function SavesAndCacheView({
             <button
               type="button"
               data-focusable="true"
-              onClick={() => setFolderPickerTarget('bios')}
+              onClick={() => (accessToken ? setFolderPickerTarget('bios') : onReconnectDrive())}
               className="rounded-lg bg-[#1D232E] border border-white/15 px-3.5 py-2 text-xs font-medium text-white hover:bg-[#252D3B] whitespace-nowrap"
             >
               {pinnedBiosFolder ? 'Change BIOS Folder' : 'Set BIOS Folder'}
@@ -658,7 +741,12 @@ export function SavesAndCacheView({
                   <button
                     type="button"
                     data-focusable="true"
-                    onClick={() => void deleteCachedCore(core.coreId).then(onRefreshCache)}
+                    onClick={() =>
+                      void deleteCachedCore(core.coreId).then(() => {
+                        recordCoreSyncEvent(core.coreId, false);
+                        return onRefreshCache();
+                      })
+                    }
                     className="rounded-lg border border-white/15 bg-[#1D232E] px-3 py-1.5 text-xs text-slate-300 hover:text-red-300 shrink-0"
                   >
                     Remove
@@ -726,7 +814,7 @@ export function SavesAndCacheView({
               <button
                 type="button"
                 data-focusable="true"
-                onClick={() => setFolderPickerTarget('bios')}
+                onClick={() => (accessToken ? setFolderPickerTarget('bios') : onReconnectDrive())}
                 className="rounded-lg border border-white/15 bg-[#1D232E] px-3 py-2 text-xs font-medium text-slate-200 hover:bg-[#252D3B] whitespace-nowrap"
               >
                 {pinnedBiosFolder ? 'Change Folder' : 'Set BIOS Folder'}
@@ -878,37 +966,41 @@ export function SavesAndCacheView({
         onConfirm={() => void handleConfirmClearAll()}
       />
 
-      <DriveFolderPickerModal
-        open={folderPickerTarget !== null}
-        accessToken={accessToken}
-        title={
-          folderPickerTarget === 'saves'
-            ? 'Select Google Drive Saves Folder'
-            : 'Select Google Drive BIOS Folder'
-        }
-        description={
-          folderPickerTarget === 'saves'
-            ? 'Pick an existing folder or create a new one where XRetroDeck will store and match .srm / .sav save files.'
-            : 'Pick an existing folder or create a new one containing your system BIOS files.'
-        }
-        initialFolder={folderPickerTarget === 'saves' ? pinnedSavesFolder : pinnedBiosFolder}
-        onCancel={() => setFolderPickerTarget(null)}
-        onAuthExpired={onAuthExpired}
-        onSelect={(folder) => {
-          if (folderPickerTarget === 'saves') {
-            savePinnedSavesFolder(folder);
-            setPinnedSavesFolder(folder);
-            setNotice(`Set Google Drive Saves folder to "${folder.name}".`);
-          } else if (folderPickerTarget === 'bios') {
-            savePinnedBiosFolder(folder);
-            setPinnedBiosFolder(folder);
-            setNotice(
-              `Set Google Drive BIOS folder to "${folder.name}". Use Sync BIOS from Drive to cache files now.`
-            );
+      {accessToken && (
+        <DriveFolderPickerModal
+          open={folderPickerTarget !== null}
+          accessToken={accessToken}
+          title={
+            folderPickerTarget === 'saves'
+              ? 'Select Google Drive Saves Folder'
+              : 'Select Google Drive BIOS Folder'
           }
-          setFolderPickerTarget(null);
-        }}
-      />
+          description={
+            folderPickerTarget === 'saves'
+              ? 'Pick an existing folder or create a new one where XRetroDeck will store and match .srm / .sav save files.'
+              : 'Pick an existing folder or create a new one containing your system BIOS files.'
+          }
+          initialFolder={folderPickerTarget === 'saves' ? pinnedSavesFolder : pinnedBiosFolder}
+          onCancel={() => setFolderPickerTarget(null)}
+          onAuthExpired={onAuthExpired}
+          onSelect={(folder) => {
+            if (folderPickerTarget === 'saves') {
+              savePinnedSavesFolder(folder);
+              setPinnedSavesFolder(folder);
+              setNotice(`Set Google Drive Saves folder to "${folder.name}".`);
+              void onRefreshCache();
+            } else if (folderPickerTarget === 'bios') {
+              savePinnedBiosFolder(folder);
+              setPinnedBiosFolder(folder);
+              setNotice(
+                `Set Google Drive BIOS folder to "${folder.name}". Use Sync BIOS from Drive to cache files now.`
+              );
+              void onRefreshCache();
+            }
+            setFolderPickerTarget(null);
+          }}
+        />
+      )}
     </div>
   );
 }

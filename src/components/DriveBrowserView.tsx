@@ -194,6 +194,7 @@ export function DriveBrowserView({
       savePinnedFolder(currentFolder);
       setPinnedFolder(currentFolder);
     }
+    void onCacheUpdated();
   };
 
   const handleTogglePinSaves = () => {
@@ -209,6 +210,7 @@ export function DriveBrowserView({
         `Set "${currentFolder.name}" as your Google Drive Saves folder for uploads and matching.`
       );
     }
+    void onCacheUpdated();
   };
 
   const handleTogglePinBios = () => {
@@ -224,6 +226,7 @@ export function DriveBrowserView({
         `Pinned "${currentFolder.name}" as your Google Drive BIOS folder. Missing system BIOS files will auto-load from here.`
       );
     }
+    void onCacheUpdated();
   };
 
   const handleImportCoreZip = async (file: DriveFileItem, coreId: LibretroCoreId) => {

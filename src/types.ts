@@ -60,7 +60,8 @@ export type KnownCoreId =
 
 export type LibretroCoreId = KnownCoreId | (string & {});
 
-export type AppTab = 'library' | 'drive' | 'saves' | 'cores' | 'video' | 'achievements' | 'controller';
+export type AppTab = 'library' | 'drive' | 'saves' | 'achievements' | 'settings';
+export type SettingsSubTab = 'controller' | 'keyboard' | 'video' | 'cores' | 'sync';
 
 export type ShaderPreset =
   | 'none'
@@ -105,7 +106,7 @@ export interface CachedRomRecord {
 export type CachedRomSummary = Omit<CachedRomRecord, 'blob'>;
 
 export type SaveKind = 'sram' | 'state';
-export type SaveSyncStatus = 'local-only' | 'synced' | 'local-ahead';
+export type SaveSyncStatus = 'local-only' | 'synced' | 'local-ahead' | 'conflict';
 
 export interface CachedSaveRecord {
   id: string; // `${romId}:${kind}:${slot}`
@@ -118,6 +119,7 @@ export interface CachedSaveRecord {
   updatedAt: number;
   syncedAt?: number;
   remoteModifiedAt?: number;
+  conflictRemoteSize?: number;
   syncStatus: SaveSyncStatus;
   driveFileId?: string;
   driveFolderId?: string;
@@ -154,6 +156,48 @@ export type CachedBiosSummary = Omit<CachedBiosRecord, 'blob'>;
 export type MenuChord = 'view_menu' | 'l3_r3' | 'lb_rb_menu';
 export type CoreLoadingMode = 'cache' | 'dynamic';
 
+export interface GamepadBindings {
+  a: number;
+  b: number;
+  x: number;
+  y: number;
+  l: number;
+  r: number;
+  l2: number;
+  r2: number;
+  start: number;
+  select: number;
+}
+
+export interface KeyboardBindings {
+  up: string;
+  down: string;
+  left: string;
+  right: string;
+  a: string;
+  b: string;
+  x: string;
+  y: string;
+  l: string;
+  r: string;
+  l2: string;
+  r2: string;
+  start: string;
+  select: string;
+  quickMenu: string;
+  fastForward: string;
+  quickSave: string;
+  quickLoad: string;
+  mute: string;
+  fullscreen: string;
+}
+
+export interface SystemVideoOverride {
+  shaderPreset?: ShaderPreset;
+  aspectRatio?: '4:3' | '16:9' | 'integer';
+  videoSmooth?: boolean;
+}
+
 export interface ControllerPreferences {
   menuChord: MenuChord;
   analogToDpad: boolean;
@@ -169,12 +213,15 @@ export interface ControllerPreferences {
   contrast: number; // 50..150
   audioVolume: number; // 0..100
   audioMuted: boolean;
-  lowMemoryMode: boolean; // Aggressive RAM/buffer trimming for Xbox One Edge UWP app
-  coreLoadingMode: CoreLoadingMode; // 'cache' saves cores in IndexedDB; 'dynamic' streams into RAM on launch
-  cacheLimitMb: number; // Local IndexedDB cache budget (default 512 MB)
+  lowMemoryMode: boolean; // Device-local: aggressive RAM/buffer trimming for Xbox One Edge UWP
+  coreLoadingMode: CoreLoadingMode; // Device-local: 'cache' saves cores in IndexedDB; 'dynamic' streams into RAM
+  cacheLimitMb: number; // Device-local: IndexedDB cache budget
   raEnabled: boolean;
   raHardcore: boolean;
   raUsername: string;
+  gamepadBindings: GamepadBindings;
+  keyboardBindings: KeyboardBindings;
+  perSystemVideo: Partial<Record<SystemId, SystemVideoOverride>>;
 }
 
 export interface RetroAchievementsSession {
@@ -223,14 +270,53 @@ export interface LaunchRequest {
   initialState?: { name: string; blob: Blob; driveFileId?: string };
 }
 
+export interface CloudLibraryEntry {
+  id: string; // drive:<fileId>
+  driveId: string;
+  driveFolderId?: string;
+  name: string;
+  title: string;
+  size: number;
+  systemId: SystemId;
+  coreId: LibretroCoreId;
+  modifiedTime?: string;
+  lastPlayedAt?: number;
+  favorite?: boolean;
+  favoriteUpdatedAt?: number;
+  deletedAt?: number;
+}
+
+export interface CloudSavePointer {
+  id: string; // `${romId}:${kind}:${slot}`
+  romId: string;
+  romTitle: string;
+  name: string;
+  kind: SaveKind;
+  slot: number;
+  driveFileId: string;
+  driveFolderId?: string;
+  updatedAt: number;
+  remoteModifiedAt?: number;
+  size?: number;
+}
+
+export interface CoreSyncEvent {
+  installed: boolean;
+  updatedAt: number;
+}
+
 export interface AppConfigSnapshot {
   app: 'xbox-retrodeck';
-  version: 1;
+  version: 1 | 2 | 3;
   updatedAt: number;
   preferences: ControllerPreferences;
   pinnedRomFolder: DriveBreadcrumb | null;
   pinnedSavesFolder: DriveBreadcrumb | null;
   pinnedBiosFolder: DriveBreadcrumb | null;
+  installedCores?: LibretroCoreId[];
+  coreSyncEvents?: Record<string, CoreSyncEvent>;
+  libraryEntries?: CloudLibraryEntry[];
+  cloudSaves?: CloudSavePointer[];
 }
 
 export interface ConfigSyncMeta {

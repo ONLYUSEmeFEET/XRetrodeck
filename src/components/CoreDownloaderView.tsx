@@ -26,6 +26,7 @@ import {
   getOrDownloadCore,
   importCoreFromZip,
 } from '../lib/cacheDb';
+import { recordCoreSyncEvent } from '../lib/preferences';
 import type {
   CachedCoreSummary,
   ControllerPreferences,
@@ -190,6 +191,7 @@ export function CoreDownloaderView({
         }
       );
       await enforceCacheBudget(prefs.cacheLimitMb, { protectCoreId: entry.id });
+      recordCoreSyncEvent(entry.id, true);
       await onRefreshCache();
       setNoticeTone('ok');
       setNotice(
@@ -206,6 +208,7 @@ export function CoreDownloaderView({
 
   const handleRemoveCore = async (entry: RemoteCoreEntry) => {
     await deleteCachedCore(entry.id);
+    recordCoreSyncEvent(entry.id, false);
     await onRefreshCache();
     setNoticeTone('ok');
     setNotice(`Removed ${entry.name} from local IndexedDB storage.`);
@@ -233,6 +236,7 @@ export function CoreDownloaderView({
       const buffer = await file.arrayBuffer();
       const record = await importCoreFromZip(coreId, buffer);
       await enforceCacheBudget(prefs.cacheLimitMb, { protectCoreId: coreId });
+      recordCoreSyncEvent(coreId, true);
       await onRefreshCache();
       setNotice(`Installed ${getCoreDescriptor(coreId).name} (${formatBytes(record.size)}) locally.`);
     } catch (err: any) {

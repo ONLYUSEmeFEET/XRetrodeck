@@ -44,7 +44,13 @@ import {
   findMatchingSavesInDrive,
   uploadSaveToDrive,
 } from '../lib/drive';
-import { loadPinnedBiosFolder, loadPinnedSavesFolder } from '../lib/preferences';
+import {
+  formatRetroArchKeyLabel,
+  keyboardEventToRetroArchKey,
+  loadPinnedBiosFolder,
+  loadPinnedSavesFolder,
+  resolveSystemVideoSettings,
+} from '../lib/preferences';
 import {
   MAX_IN_MEMORY_HASH_BYTES,
   computeBlobSha256,
@@ -66,7 +72,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 
 interface EmulatorPlayerProps {
   request: LaunchRequest;
-  accessToken: string;
+  accessToken: string | null;
   prefs: ControllerPreferences;
   raSession: RetroAchievementsSession | null;
   onPrefsChange: (next: ControllerPreferences) => void;
@@ -98,16 +104,22 @@ export function EmulatorPlayer({
   const [menuOpen, setMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fastForward, setFastForward] = useState(false);
+  const resolvedVideo = resolveSystemVideoSettings(prefs, request.systemId);
   const [aspectRatio, setAspectRatio] = useState<'4:3' | '16:9' | 'integer'>(
-    prefs.defaultAspectRatio
+    resolvedVideo.aspectRatio
   );
-  const [shaderPreset, setShaderPreset] = useState(prefs.shaderPreset);
+  const [shaderPreset, setShaderPreset] = useState(resolvedVideo.shaderPreset);
+  const [videoSmooth] = useState(resolvedVideo.videoSmooth);
   const [audioVolume, setAudioVolume] = useState(prefs.audioVolume);
   const [audioMuted, setAudioMuted] = useState(prefs.audioMuted);
   const [romSaves, setRomSaves] = useState<CachedSaveRecord[]>([]);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [driveSyncLabel, setDriveSyncLabel] = useState<string>(
-    prefs.autoSyncDrive ? 'Drive auto-sync active' : 'Manual Drive sync'
+    !accessToken
+      ? 'Offline · Local cache'
+      : prefs.autoSyncDrive
+        ? 'Drive auto-sync active'
+        : 'Manual Drive sync'
   );
   const [confirmUpload, setConfirmUpload] = useState<{
     save: CachedSaveRecord;
@@ -131,6 +143,17 @@ export function EmulatorPlayer({
 
   const syncSaveRecordToDrive = useCallback(
     async (record: CachedSaveRecord, isBackground: boolean): Promise<CachedSaveRecord | null> => {
+      if (!accessToken) {
+        setDriveSyncLabel('Offline · Save kept locally');
+        if (!isBackground) {
+          setStatusNotice('Google Drive is offline. Your save is stored locally — reconnect Drive from the Deck to sync.');
+        }
+        return null;
+      }
+      if (record.syncStatus === 'conflict' && isBackground) {
+        setDriveSyncLabel('Save conflict · Resolve in Deck');
+        return record;
+      }
       if (isBackground && autoSyncInFlightRef.current) return record;
       if (isBackground) autoSyncInFlightRef.current = true;
       setDriveSyncLabel('Syncing save to Drive...');
@@ -305,37 +328,64 @@ export function EmulatorPlayer({
             if (driveSram) {
               const remoteTime = Date.parse(driveSram.modifiedTime) || 0;
               const localTime = localSram?.updatedAt || 0;
-              const remoteIsNewer = !localSram || (remoteTime > localTime + 2000 && localSram.syncStatus !== 'local-ahead');
-              if (remoteIsNewer) {
-                setBootStage(`Pulling ${driveSram.name} from Google Drive...`);
-                const remoteBlob = await downloadDriveFile(accessToken, driveSram.id, driveSram.size);
-                const remoteHash = await computeBlobSha256(remoteBlob);
-                localSram = {
-                  id: `${request.romId}:sram:0`,
-                  romId: request.romId,
-                  romTitle: request.title,
-                  name: driveSram.name,
-                  kind: 'sram',
-                  slot: 0,
-                  size: remoteBlob.size,
-                  updatedAt: remoteTime || Date.now(),
-                  syncedAt: Date.now(),
-                  remoteModifiedAt: remoteTime || Date.now(),
-                  syncStatus: 'synced',
-                  driveFileId: driveSram.id,
-                  driveFolderId: driveSram.parents?.[0] || request.driveFolderId,
-                  contentHash: remoteHash,
-                  lastSyncedHash: remoteHash,
-                  blob: remoteBlob,
-                };
-                await putCachedSave(localSram);
-              } else if (localSram && remoteTime && localSram.remoteModifiedAt !== remoteTime) {
+              const localUnsynced =
+                localSram &&
+                (localSram.syncStatus === 'local-ahead' ||
+                  localSram.syncStatus === 'local-only' ||
+                  localSram.syncStatus === 'conflict');
+              const lastKnownRemote = localSram?.remoteModifiedAt || localSram?.syncedAt || 0;
+              const remoteDiverged =
+                Boolean(localUnsynced) &&
+                (localSram?.syncStatus === 'local-only' ||
+                  localSram?.syncStatus === 'conflict' ||
+                  remoteTime > lastKnownRemote + 2000);
+
+              if (remoteDiverged && localSram) {
                 localSram = {
                   ...localSram,
-                  remoteModifiedAt: remoteTime,
-                  driveFileId: localSram.driveFileId || driveSram.id,
+                  syncStatus: 'conflict',
+                  remoteModifiedAt: remoteTime || localSram.remoteModifiedAt,
+                  conflictRemoteSize: driveSram.size,
+                  driveFileId: driveSram.id,
                 };
                 await putCachedSave(localSram);
+                setDriveSyncLabel('Save conflict · Kept local copy');
+                setStatusNotice(
+                  'Both local and Google Drive have newer saves. Keeping local copy for now — resolve the conflict in Saves.'
+                );
+              } else {
+                const remoteIsNewer = !localSram || (remoteTime > localTime + 2000 && !localUnsynced);
+                if (remoteIsNewer) {
+                  setBootStage(`Pulling ${driveSram.name} from Google Drive...`);
+                  const remoteBlob = await downloadDriveFile(accessToken, driveSram.id, driveSram.size);
+                  const remoteHash = await computeBlobSha256(remoteBlob);
+                  localSram = {
+                    id: `${request.romId}:sram:0`,
+                    romId: request.romId,
+                    romTitle: request.title,
+                    name: driveSram.name,
+                    kind: 'sram',
+                    slot: 0,
+                    size: remoteBlob.size,
+                    updatedAt: remoteTime || Date.now(),
+                    syncedAt: Date.now(),
+                    remoteModifiedAt: remoteTime || Date.now(),
+                    syncStatus: 'synced',
+                    driveFileId: driveSram.id,
+                    driveFolderId: driveSram.parents?.[0] || request.driveFolderId,
+                    contentHash: remoteHash,
+                    lastSyncedHash: remoteHash,
+                    blob: remoteBlob,
+                  };
+                  await putCachedSave(localSram);
+                } else if (localSram && remoteTime && localSram.remoteModifiedAt !== remoteTime) {
+                  localSram = {
+                    ...localSram,
+                    remoteModifiedAt: remoteTime,
+                    driveFileId: localSram.driveFileId || driveSram.id,
+                  };
+                  await putCachedSave(localSram);
+                }
               }
             }
           } catch (err: any) {
@@ -465,12 +515,41 @@ export function EmulatorPlayer({
             : 'Starting RetroArch WebAssembly...'
         );
 
+        const kb = bootPrefs.keyboardBindings;
+        const gp = bootPrefs.gamepadBindings;
+        const bootVideo = resolveSystemVideoSettings(bootPrefs, request.systemId);
         const retroarchConfig: Record<string, string | number | boolean> = {
           menu_driver: 'rgui',
           menu_swap_ok_cancel_buttons: true,
           input_autodetect_enable: true,
           input_player1_analog_dpad_mode: bootPrefs.analogToDpad ? 1 : 0,
           input_player2_analog_dpad_mode: bootPrefs.analogToDpad ? 1 : 0,
+          // Xbox / Standard Gamepad remapping
+          input_player1_a_btn: gp.a,
+          input_player1_b_btn: gp.b,
+          input_player1_x_btn: gp.x,
+          input_player1_y_btn: gp.y,
+          input_player1_l_btn: gp.l,
+          input_player1_r_btn: gp.r,
+          input_player1_l2_btn: gp.l2,
+          input_player1_r2_btn: gp.r2,
+          input_player1_start_btn: gp.start,
+          input_player1_select_btn: gp.select,
+          // Keyboard RetroPad remapping
+          input_player1_up: kb.up,
+          input_player1_down: kb.down,
+          input_player1_left: kb.left,
+          input_player1_right: kb.right,
+          input_player1_a: kb.a,
+          input_player1_b: kb.b,
+          input_player1_x: kb.x,
+          input_player1_y: kb.y,
+          input_player1_l: kb.l,
+          input_player1_r: kb.r,
+          input_player1_l2: kb.l2,
+          input_player1_r2: kb.r2,
+          input_player1_start: kb.start,
+          input_player1_select: kb.select,
           savestate_thumbnail_enable: !activeHardcore && !bootPrefs.lowMemoryMode,
           savestate_auto_load: false,
           savestate_auto_save: false,
@@ -480,7 +559,7 @@ export function EmulatorPlayer({
           video_hard_sync: false,
           video_max_swapchain_images: 2,
           video_threaded: false,
-          video_smooth: bootPrefs.videoSmooth || bootPrefs.shaderPreset === 'sharp_bilinear',
+          video_smooth: bootVideo.videoSmooth || bootVideo.shaderPreset === 'sharp_bilinear',
           video_shader_enable: false,
           audio_driver: 'webaudio',
           audio_latency: bootPrefs.lowMemoryMode ? 128 : 96,
@@ -667,6 +746,16 @@ export function EmulatorPlayer({
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
+  // Ensure keyboard events reach RetroArch immediately on launch and after closing menus
+  useEffect(() => {
+    if (!isRunning || menuOpen || confirmUpload || confirmStepDown) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== canvasRef.current && typeof active.blur === 'function') {
+      active.blur();
+    }
+    canvasRef.current?.focus({ preventScroll: true });
+  }, [confirmStepDown, confirmUpload, isFullscreen, isRunning, menuOpen]);
+
   const toggleMenu = useCallback(async () => {
     const inst = nostalgistRef.current;
     if (!inst || !isRunning) return;
@@ -684,17 +773,61 @@ export function EmulatorPlayer({
     toggleMenuRef.current = toggleMenu;
   }, [toggleMenu]);
 
-  // Keyboard toggle (Escape / F1)
+  // Keyboard Quick Menu & Desktop gameplay hotkeys
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.key === 'Escape' || e.key === 'F1') && isRunning && !confirmUpload && !confirmStepDown) {
+      if (!isRunning || confirmUpload || confirmStepDown) return;
+      if (e.repeat) return;
+      const mapped = keyboardEventToRetroArchKey(e);
+      const kb = prefs.keyboardBindings;
+
+      const isQuickMenuKey =
+        e.key === 'Escape' ||
+        e.key === 'F1' ||
+        (mapped && mapped === kb.quickMenu);
+      if (isQuickMenuKey) {
         e.preventDefault();
         void toggleMenu();
+        return;
+      }
+
+      if (menuOpen || !mapped) return;
+
+      if (mapped === kb.fastForward) {
+        e.preventDefault();
+        if (!hardcoreEnforced) {
+          nostalgistRef.current?.sendCommand('FAST_FORWARD');
+          setFastForward((prev) => !prev);
+        }
+        return;
+      }
+      if (mapped === kb.quickSave) {
+        e.preventDefault();
+        if (!hardcoreEnforced) {
+          void handleSaveStateSlot(1);
+        }
+        return;
+      }
+      if (mapped === kb.quickLoad) {
+        e.preventDefault();
+        if (!hardcoreEnforced) {
+          void handleLoadStateSlot(1);
+        }
+        return;
+      }
+      if (mapped === kb.mute) {
+        e.preventDefault();
+        handleToggleMute();
+        return;
+      }
+      if (mapped === kb.fullscreen) {
+        e.preventDefault();
+        void handleToggleFullscreen();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmStepDown, confirmUpload, isRunning, toggleMenu]);
+  });
 
   // Xbox Controller chord detection while gameplay is active
   useInGameMenuChord(isRunning && !menuOpen, prefs.menuChord, () => {
@@ -922,7 +1055,7 @@ export function EmulatorPlayer({
             {driveSyncLabel}
           </span>
           <span className="hidden md:inline text-xs text-slate-500">
-            {chordLabel} / Esc
+            {chordLabel} / {formatRetroArchKeyLabel(prefs.keyboardBindings.quickMenu)}
           </span>
           <button
             type="button"
@@ -957,10 +1090,12 @@ export function EmulatorPlayer({
         >
           <canvas
             ref={canvasRef}
-            className="h-full w-full object-contain"
+            tabIndex={-1}
+            onMouseDown={() => canvasRef.current?.focus({ preventScroll: true })}
+            className="h-full w-full object-contain outline-none"
             style={getCanvasDisplayStyle({
               shaderPreset,
-              videoSmooth: prefs.videoSmooth,
+              videoSmooth,
               brightness: prefs.brightness,
               contrast: prefs.contrast,
             })}

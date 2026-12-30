@@ -175,10 +175,23 @@ export async function putCachedRom(record: CachedRomRecord): Promise<void> {
   return txPut(STORE_ROMS, record);
 }
 
-export async function toggleRomFavorite(id: string): Promise<void> {
+export async function toggleRomFavorite(id: string): Promise<boolean | undefined> {
   const existing = await getCachedRom(id);
   if (existing) {
-    await putCachedRom({ ...existing, favorite: !existing.favorite });
+    const nextFavorite = !existing.favorite;
+    await putCachedRom({ ...existing, favorite: nextFavorite });
+    return nextFavorite;
+  }
+  return undefined;
+}
+
+export async function updateCachedRomCore(
+  id: string,
+  coreId: LibretroCoreId
+): Promise<void> {
+  const existing = await getCachedRom(id);
+  if (existing && existing.coreId !== coreId) {
+    await putCachedRom({ ...existing, coreId });
   }
 }
 

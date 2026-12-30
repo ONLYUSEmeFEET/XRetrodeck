@@ -20,24 +20,80 @@ export interface AuthUser {
 }
 
 const OAUTH_STATE_KEY = 'xretrodeck_oauth_state';
+const LAST_EMAIL_KEY = 'xretrodeck_last_email_v1';
+const LOCAL_DECK_USED_KEY = 'xretrodeck_local_deck_v1';
 const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
-const GOOGLE_USERINFO_ENDPOINT = 'https://www.googleapis.com/oauth2/v3/userinfo';
+const GOOGLE_USERINFO_ENDPOINT = 'https://www.googleapis.com/drive/v3/about?fields=user';
+const GOOGLE_OIDC_USERINFO_ENDPOINT = 'https://www.googleapis.com/oauth2/v3/userinfo';
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-
-const provider = new GoogleAuthProvider();
-for (const scope of DRIVE_SCOPES) {
-  provider.addScope(scope);
-}
-provider.setCustomParameters({
-  prompt: 'select_account',
-});
 
 let isSigningIn = false;
 let cachedAccessToken: string | null = null;
 let cachedUser: AuthUser | null = null;
 let cachedTokenExpiresAt: number | null = null;
+
+export function getLastSignedInEmail(): string | null {
+  try {
+    const val = localStorage.getItem(LAST_EMAIL_KEY);
+    return val && val.includes('@') ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastSignedInEmail(email: string | null): void {
+  try {
+    if (email && email.includes('@')) {
+      localStorage.setItem(LAST_EMAIL_KEY, email.trim());
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearLastSignedInEmail(): void {
+  try {
+    localStorage.removeItem(LAST_EMAIL_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function markLocalDeckUsed(): void {
+  try {
+    localStorage.setItem(LOCAL_DECK_USED_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+export function hasLocalDeckBeenUsed(): boolean {
+  try {
+    return localStorage.getItem(LOCAL_DECK_USED_KEY) === '1' || Boolean(getLastSignedInEmail());
+  } catch {
+    return false;
+  }
+}
+
+function createGoogleProvider(options?: { forceAccountChooser?: boolean }): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  for (const scope of DRIVE_SCOPES) {
+    provider.addScope(scope);
+  }
+  const lastEmail = options?.forceAccountChooser ? null : getLastSignedInEmail();
+  if (lastEmail) {
+    provider.setCustomParameters({
+      login_hint: lastEmail,
+    });
+  } else {
+    provider.setCustomParameters({
+      prompt: 'select_account',
+    });
+  }
+  return provider;
+}
 
 function toAuthUser(user: User): AuthUser {
   return {
@@ -75,21 +131,41 @@ function consumeOAuthState(): string | null {
 
 async function fetchGoogleUserInfo(accessToken: string): Promise<AuthUser> {
   try {
+    const res = await fetch(GOOGLE_OIDC_USERINFO_ENDPOINT, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const email = typeof data.email === 'string' ? data.email : null;
+      if (email) saveLastSignedInEmail(email);
+      return {
+        email,
+        displayName: typeof data.name === 'string' ? data.name : null,
+        photoURL: typeof data.picture === 'string' ? data.picture : null,
+      };
+    }
+  } catch {
+    // fall through to Drive about fallback
+  }
+
+  try {
     const res = await fetch(GOOGLE_USERINFO_ENDPOINT, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    if (!res.ok) {
-      return { email: null, displayName: null, photoURL: null };
+    if (res.ok) {
+      const data = await res.json();
+      const email = typeof data?.user?.emailAddress === 'string' ? data.user.emailAddress : null;
+      if (email) saveLastSignedInEmail(email);
+      return {
+        email,
+        displayName: typeof data?.user?.displayName === 'string' ? data.user.displayName : null,
+        photoURL: typeof data?.user?.photoLink === 'string' ? data.user.photoLink : null,
+      };
     }
-    const data = await res.json();
-    return {
-      email: typeof data.email === 'string' ? data.email : null,
-      displayName: typeof data.name === 'string' ? data.name : null,
-      photoURL: typeof data.picture === 'string' ? data.picture : null,
-    };
   } catch {
-    return { email: null, displayName: null, photoURL: null };
+    // ignore
   }
+  return { email: getLastSignedInEmail(), displayName: null, photoURL: null };
 }
 
 function consumeOAuthCallbackFromUrl(): {
@@ -163,6 +239,7 @@ export function initAuth(
       const token = callback.accessToken;
       cachedAccessToken = token;
       cachedTokenExpiresAt = Date.now() + (callback.expiresIn || 3600) * 1000;
+      markLocalDeckUsed();
       void fetchGoogleUserInfo(token).then((info) => {
         if (cancelled) return;
         cachedUser = info;
@@ -193,6 +270,8 @@ export function initAuth(
     if (user && cachedAccessToken) {
       const mapped = toAuthUser(user);
       cachedUser = mapped;
+      if (mapped.email) saveLastSignedInEmail(mapped.email);
+      markLocalDeckUsed();
       onAuthSuccess?.(mapped, cachedAccessToken);
       return;
     }
@@ -210,23 +289,31 @@ export function initAuth(
   };
 }
 
-export async function googleSignIn(): Promise<{ user: AuthUser; accessToken: string } | null> {
+export async function googleSignIn(options?: {
+  forceAccountChooser?: boolean;
+}): Promise<{ user: AuthUser; accessToken: string } | null> {
   try {
     isSigningIn = true;
+    const provider = createGoogleProvider(options);
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Failed to obtain Google Drive access token');
     }
     cachedAccessToken = credential.accessToken;
+    cachedTokenExpiresAt = Date.now() + 3600 * 1000;
     cachedUser = toAuthUser(result.user);
+    if (cachedUser.email) saveLastSignedInEmail(cachedUser.email);
+    markLocalDeckUsed();
     return { user: cachedUser, accessToken: cachedAccessToken };
   } finally {
     isSigningIn = false;
   }
 }
 
-export async function googleSignInRedirect(): Promise<void> {
+export async function googleSignInRedirect(options?: {
+  forceAccountChooser?: boolean;
+}): Promise<void> {
   const clientId = firebaseConfig.oAuthClientId;
   if (!clientId) {
     throw new Error('Missing Google OAuth client ID configuration.');
@@ -234,6 +321,7 @@ export async function googleSignInRedirect(): Promise<void> {
   const state = generateRandomState();
   saveOAuthState(state);
 
+  const lastEmail = options?.forceAccountChooser ? null : getLastSignedInEmail();
   const scopes = ['openid', 'email', 'profile', ...DRIVE_SCOPES].join(' ');
   const params = new URLSearchParams({
     client_id: clientId,
@@ -241,9 +329,13 @@ export async function googleSignInRedirect(): Promise<void> {
     response_type: 'token',
     scope: scopes,
     include_granted_scopes: 'true',
-    prompt: 'select_account',
     state,
   });
+  if (lastEmail) {
+    params.set('login_hint', lastEmail);
+  } else {
+    params.set('prompt', 'select_account');
+  }
 
   window.location.assign(`${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`);
 }
@@ -269,6 +361,7 @@ export async function logout(): Promise<void> {
   cachedAccessToken = null;
   cachedUser = null;
   cachedTokenExpiresAt = null;
+  clearLastSignedInEmail();
   consumeOAuthState();
   try {
     await auth.signOut();

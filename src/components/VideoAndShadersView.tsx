@@ -1,7 +1,8 @@
 import { RotateCcw, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { SYSTEMS } from '../lib/cores';
 import { getCanvasDisplayStyle, getShaderPresetMeta, SHADER_PRESETS } from '../lib/shaders';
-import { DEFAULT_PREFERENCES } from '../lib/preferences';
-import type { ControllerPreferences, ShaderPreset } from '../types';
+import { DEFAULT_PER_SYSTEM_VIDEO, DEFAULT_PREFERENCES } from '../lib/preferences';
+import type { ControllerPreferences, ShaderPreset, SystemId, SystemVideoOverride } from '../types';
 
 interface VideoAndShadersViewProps {
   prefs: ControllerPreferences;
@@ -336,8 +337,137 @@ export function VideoAndShadersView({ prefs, onPrefsChange }: VideoAndShadersVie
               />
             </div>
           </section>
+
+          {/* Per-System Shader & Aspect Overrides */}
+          <PerSystemVideoCard prefs={prefs} onPrefsChange={onPrefsChange} />
         </div>
       </div>
     </div>
   );
 }
+
+function PerSystemVideoCard({
+  prefs,
+  onPrefsChange,
+}: {
+  prefs: ControllerPreferences;
+  onPrefsChange: (next: ControllerPreferences) => void;
+}) {
+  const systemList = Object.values(SYSTEMS);
+  const overrides = prefs.perSystemVideo || {};
+
+  const updateSystemOverride = (
+    sysId: SystemId,
+    patch: Partial<SystemVideoOverride> | null
+  ) => {
+    const nextMap = { ...overrides };
+    if (!patch) {
+      delete nextMap[sysId];
+    } else {
+      const merged: SystemVideoOverride = { ...(nextMap[sysId] || {}), ...patch };
+      if (!merged.shaderPreset) delete merged.shaderPreset;
+      if (!merged.aspectRatio) delete merged.aspectRatio;
+      if (merged.videoSmooth === undefined) delete merged.videoSmooth;
+      if (Object.keys(merged).length === 0) {
+        delete nextMap[sysId];
+      } else {
+        nextMap[sysId] = merged;
+      }
+    }
+    onPrefsChange({ ...prefs, perSystemVideo: nextMap });
+  };
+
+  return (
+    <section className="rounded-xl border border-white/10 bg-[#171C24] p-6 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-semibold text-white">
+            Per-System Display Defaults
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-400">
+            Handhelds smart-default to LCD Grid + Integer Fit while consoles inherit your global
+            display settings. Synced across Xbox and desktop.
+          </p>
+        </div>
+        <button
+          type="button"
+          data-focusable="true"
+          onClick={() =>
+            onPrefsChange({
+              ...prefs,
+              perSystemVideo: JSON.parse(JSON.stringify(DEFAULT_PER_SYSTEM_VIDEO)),
+            })
+          }
+          className="rounded-lg border border-white/15 bg-[#1D232E] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-[#252D3B] whitespace-nowrap self-start sm:self-auto"
+        >
+          Reset Smart Defaults
+        </button>
+      </div>
+
+      <div className="divide-y divide-white/10 rounded-lg border border-white/10 bg-[#11151B]">
+        {systemList.map((sys) => {
+          const ov = overrides[sys.id];
+          const hasOverride = Boolean(ov && (ov.shaderPreset || ov.aspectRatio));
+          return (
+            <div
+              key={sys.id}
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-white truncate">
+                  {sys.label}
+                  {hasOverride && (
+                    <span className="ml-2 text-emerald-400 font-mono-tabular">Custom</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <select
+                  data-focusable="true"
+                  aria-label={`${sys.shortLabel} shader preset`}
+                  value={ov?.shaderPreset || ''}
+                  onChange={(e) =>
+                    updateSystemOverride(sys.id, {
+                      shaderPreset: (e.target.value || undefined) as ShaderPreset | undefined,
+                    })
+                  }
+                  className="rounded-md border border-white/15 bg-[#171C24] px-2.5 py-1.5 text-xs text-slate-200"
+                >
+                  <option value="">Shader: Global</option>
+                  {SHADER_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  data-focusable="true"
+                  aria-label={`${sys.shortLabel} aspect ratio`}
+                  value={ov?.aspectRatio || ''}
+                  onChange={(e) =>
+                    updateSystemOverride(sys.id, {
+                      aspectRatio: (e.target.value || undefined) as
+                        | '4:3'
+                        | '16:9'
+                        | 'integer'
+                        | undefined,
+                    })
+                  }
+                  className="rounded-md border border-white/15 bg-[#171C24] px-2.5 py-1.5 text-xs text-slate-200"
+                >
+                  <option value="">Aspect: Global</option>
+                  <option value="4:3">4:3 Classic</option>
+                  <option value="16:9">16:9 Full</option>
+                  <option value="integer">Integer Fit</option>
+                </select>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
