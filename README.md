@@ -2,6 +2,8 @@
 
 A console-first RetroArch WebAssembly launcher built primarily for the **Xbox One / Xbox Series Edge browser**, with a full multi-platform **Desktop** experience and **Google Drive** cross-device sync.
 
+**Play Now:** [https://xretrodeck.ai.studio](https://xretrodeck.ai.studio) *(open directly in Xbox Edge or any modern desktop browser—no installation required)*
+
 ---
 
 ## Built for Xbox Edge (First-Class Support)
