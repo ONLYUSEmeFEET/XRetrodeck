@@ -192,7 +192,10 @@ export default function App() {
   })();
   const preferRedirect = !isInIframe;
 
-  const handleLoginPopup = async (options?: { forceAccountChooser?: boolean }) => {
+  const handleLoginPopup = async (options?: {
+    forceAccountChooser?: boolean;
+    forceConsent?: boolean;
+  }) => {
     setIsLoggingIn(true);
     setAuthNotice(null);
     try {
@@ -218,7 +221,10 @@ export default function App() {
     }
   };
 
-  const handleLoginRedirect = async (options?: { forceAccountChooser?: boolean }) => {
+  const handleLoginRedirect = async (options?: {
+    forceAccountChooser?: boolean;
+    forceConsent?: boolean;
+  }) => {
     setIsLoggingIn(true);
     setAuthNotice(null);
     try {
@@ -232,11 +238,11 @@ export default function App() {
   };
 
   const handleReconnectDrive = useCallback(
-    (forceAccountChooser = false) => {
+    (forceAccountChooser = false, forceConsent = false) => {
       if (preferRedirect) {
-        void handleLoginRedirect({ forceAccountChooser });
+        void handleLoginRedirect({ forceAccountChooser, forceConsent });
       } else {
-        void handleLoginPopup({ forceAccountChooser });
+        void handleLoginPopup({ forceAccountChooser, forceConsent });
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -776,6 +782,7 @@ export default function App() {
               accessToken={token}
               cacheLimitMb={prefs.cacheLimitMb}
               onAuthExpired={handleAuthExpired}
+              onReauthorizeDrive={() => handleReconnectDrive(true, true)}
               onCacheUpdated={handleCacheMutated}
               onLaunchRequest={(req) => {
                 if (req.driveId) {

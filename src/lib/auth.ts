@@ -33,6 +33,16 @@ let isSigningIn = false;
 let cachedAccessToken: string | null = null;
 let cachedUser: AuthUser | null = null;
 let cachedTokenExpiresAt: number | null = null;
+let cachedGrantedScopes: string[] | null = null;
+
+export function hasDriveReadScope(): boolean | null {
+  if (!cachedGrantedScopes) return null;
+  return cachedGrantedScopes.some(
+    (s) =>
+      s === 'https://www.googleapis.com/auth/drive.readonly' ||
+      s === 'https://www.googleapis.com/auth/drive'
+  );
+}
 
 export function getLastSignedInEmail(): string | null {
   try {
@@ -77,13 +87,21 @@ export function hasLocalDeckBeenUsed(): boolean {
   }
 }
 
-function createGoogleProvider(options?: { forceAccountChooser?: boolean }): GoogleAuthProvider {
+function createGoogleProvider(options?: {
+  forceAccountChooser?: boolean;
+  forceConsent?: boolean;
+}): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
   for (const scope of DRIVE_SCOPES) {
     provider.addScope(scope);
   }
-  const lastEmail = options?.forceAccountChooser ? null : getLastSignedInEmail();
-  if (lastEmail) {
+  const lastEmail =
+    options?.forceAccountChooser || options?.forceConsent ? null : getLastSignedInEmail();
+  if (options?.forceConsent) {
+    provider.setCustomParameters({
+      prompt: 'consent select_account',
+    });
+  } else if (lastEmail) {
     provider.setCustomParameters({
       login_hint: lastEmail,
     });
@@ -172,6 +190,7 @@ function consumeOAuthCallbackFromUrl(): {
   handled: boolean;
   accessToken?: string;
   expiresIn?: number;
+  scopes?: string[];
   error?: string;
 } {
   const rawHash = window.location.hash;
@@ -182,6 +201,8 @@ function consumeOAuthCallbackFromUrl(): {
   const accessToken = params.get('access_token');
   const expiresInRaw = Number(params.get('expires_in') || 0);
   const expiresIn = Number.isFinite(expiresInRaw) && expiresInRaw > 0 ? expiresInRaw : 3600;
+  const scopeRaw = params.get('scope');
+  const scopes = scopeRaw ? scopeRaw.split(/\s+/).filter(Boolean) : undefined;
   const oauthError = params.get('error');
   const returnedState = params.get('state');
 
@@ -222,7 +243,7 @@ function consumeOAuthCallbackFromUrl(): {
     };
   }
 
-  return { handled: true, accessToken, expiresIn };
+  return { handled: true, accessToken, expiresIn, scopes };
 }
 
 export function initAuth(
@@ -239,6 +260,7 @@ export function initAuth(
       const token = callback.accessToken;
       cachedAccessToken = token;
       cachedTokenExpiresAt = Date.now() + (callback.expiresIn || 3600) * 1000;
+      cachedGrantedScopes = callback.scopes || null;
       markLocalDeckUsed();
       void fetchGoogleUserInfo(token).then((info) => {
         if (cancelled) return;
@@ -291,6 +313,7 @@ export function initAuth(
 
 export async function googleSignIn(options?: {
   forceAccountChooser?: boolean;
+  forceConsent?: boolean;
 }): Promise<{ user: AuthUser; accessToken: string } | null> {
   try {
     isSigningIn = true;
@@ -302,6 +325,7 @@ export async function googleSignIn(options?: {
     }
     cachedAccessToken = credential.accessToken;
     cachedTokenExpiresAt = Date.now() + 3600 * 1000;
+    cachedGrantedScopes = null;
     cachedUser = toAuthUser(result.user);
     if (cachedUser.email) saveLastSignedInEmail(cachedUser.email);
     markLocalDeckUsed();
@@ -313,6 +337,7 @@ export async function googleSignIn(options?: {
 
 export async function googleSignInRedirect(options?: {
   forceAccountChooser?: boolean;
+  forceConsent?: boolean;
 }): Promise<void> {
   const clientId = firebaseConfig.oAuthClientId;
   if (!clientId) {
@@ -321,7 +346,8 @@ export async function googleSignInRedirect(options?: {
   const state = generateRandomState();
   saveOAuthState(state);
 
-  const lastEmail = options?.forceAccountChooser ? null : getLastSignedInEmail();
+  const lastEmail =
+    options?.forceAccountChooser || options?.forceConsent ? null : getLastSignedInEmail();
   const scopes = ['openid', 'email', 'profile', ...DRIVE_SCOPES].join(' ');
   const params = new URLSearchParams({
     client_id: clientId,
@@ -331,7 +357,9 @@ export async function googleSignInRedirect(options?: {
     include_granted_scopes: 'true',
     state,
   });
-  if (lastEmail) {
+  if (options?.forceConsent) {
+    params.set('prompt', 'consent select_account');
+  } else if (lastEmail) {
     params.set('login_hint', lastEmail);
   } else {
     params.set('prompt', 'select_account');
@@ -355,12 +383,14 @@ export function clearAccessToken(): void {
   cachedAccessToken = null;
   cachedUser = null;
   cachedTokenExpiresAt = null;
+  cachedGrantedScopes = null;
 }
 
 export async function logout(): Promise<void> {
   cachedAccessToken = null;
   cachedUser = null;
   cachedTokenExpiresAt = null;
+  cachedGrantedScopes = null;
   clearLastSignedInEmail();
   consumeOAuthState();
   try {

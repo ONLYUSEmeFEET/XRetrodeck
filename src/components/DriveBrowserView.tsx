@@ -30,10 +30,12 @@ import {
   isStateFileName,
   parseCoreIdFromZipName,
 } from '../lib/cores';
+import { hasDriveReadScope } from '../lib/auth';
 import {
   downloadDriveFile,
   findMatchingSavesInDrive,
   listDriveFolder,
+  listSharedWithMe,
   searchDriveFiles,
 } from '../lib/drive';
 import {
@@ -67,6 +69,7 @@ interface DriveBrowserViewProps {
   accessToken: string;
   cacheLimitMb: number;
   onAuthExpired: () => void;
+  onReauthorizeDrive?: () => void;
   onCacheUpdated: () => Promise<void>;
   onLaunchRequest: (req: LaunchRequest) => void;
   registerGoBack?: (fn: () => boolean) => void;
@@ -76,6 +79,7 @@ export function DriveBrowserView({
   accessToken,
   cacheLimitMb,
   onAuthExpired,
+  onReauthorizeDrive,
   onCacheUpdated,
   onLaunchRequest,
   registerGoBack,
@@ -95,9 +99,10 @@ export function DriveBrowserView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchScope, setSearchScope] = useState<'folder' | 'all-roms' | 'all-saves' | 'bios'>(
-    'folder'
-  );
+  const [searchScope, setSearchScope] = useState<
+    'folder' | 'all-roms' | 'all-saves' | 'bios' | 'shared'
+  >('folder');
+  const [showAllFiles, setShowAllFiles] = useState(false);
   const [cachedIds, setCachedIds] = useState<Set<string>>(new Set());
 
   // Selected ROM inspector state
@@ -118,7 +123,9 @@ export function DriveBrowserView({
     setError(null);
     try {
       let items: DriveFileItem[];
-      if (searchScope === 'folder' && !searchQuery.trim()) {
+      if (searchScope === 'shared' && !searchQuery.trim()) {
+        items = await listSharedWithMe(accessToken);
+      } else if (searchScope === 'folder' && !searchQuery.trim()) {
         const res = await listDriveFolder(accessToken, currentFolder.id);
         items = res.files;
       } else {
@@ -445,19 +452,23 @@ export function DriveBrowserView({
     }
   };
 
-  const visibleFiles = files.filter((f) => {
-    if (f.isFolder) return true;
-    if (searchScope === 'all-saves') return isSaveFileName(f.name);
-    if (searchScope === 'all-roms') return isRomFileName(f.name);
-    if (searchScope === 'bios') return isBiosFileName(f.name);
-    return (
-      isRomFileName(f.name) ||
-      isSaveFileName(f.name) ||
-      isBiosFileName(f.name) ||
-      Boolean(parseCoreIdFromZipName(f.name)) ||
-      f.name.toLowerCase().endsWith('.bin')
-    );
-  });
+  const visibleFiles = showAllFiles
+    ? files
+    : files.filter((f) => {
+        if (f.isFolder) return true;
+        if (searchScope === 'all-saves') return isSaveFileName(f.name);
+        if (searchScope === 'all-roms') return isRomFileName(f.name);
+        if (searchScope === 'bios') return isBiosFileName(f.name);
+        return (
+          isRomFileName(f.name) ||
+          isSaveFileName(f.name) ||
+          isBiosFileName(f.name) ||
+          Boolean(parseCoreIdFromZipName(f.name)) ||
+          f.name.toLowerCase().endsWith('.bin')
+        );
+      });
+  const missingReadScope = hasDriveReadScope() === false;
+  const hiddenCount = Math.max(0, files.length - visibleFiles.length);
 
   const systemList = Object.values(SYSTEMS);
   const coreChoices = [
@@ -592,13 +603,14 @@ export function DriveBrowserView({
               />
             </div>
 
-            <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#11151B] p-1 shrink-0">
+            <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#11151B] p-1 shrink-0 overflow-x-auto">
               {(
                 [
                   { id: 'folder', label: 'Folder' },
                   { id: 'all-roms', label: 'ROMs' },
                   { id: 'all-saves', label: 'Saves' },
                   { id: 'bios', label: 'BIOS' },
+                  { id: 'shared', label: 'Shared' },
                 ] as const
               ).map((tab) => (
                 <button
@@ -617,6 +629,34 @@ export function DriveBrowserView({
               ))}
             </div>
           </div>
+          {hiddenCount > 0 && !loading && (
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+              <span>
+                {hiddenCount} other file{hiddenCount === 1 ? '' : 's'} hidden in this view
+              </span>
+              <button
+                type="button"
+                data-focusable="true"
+                onClick={() => setShowAllFiles(true)}
+                className="text-emerald-400 hover:underline font-medium"
+              >
+                Show all files
+              </button>
+            </div>
+          )}
+          {showAllFiles && !loading && (
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+              <span>Showing all Drive files (including non-ROM files)</span>
+              <button
+                type="button"
+                data-focusable="true"
+                onClick={() => setShowAllFiles(false)}
+                className="text-emerald-400 hover:underline font-medium"
+              >
+                Filter to ROMs &amp; Saves
+              </button>
+            </div>
+          )}
         </div>
 
         {biosNotice && (
@@ -640,14 +680,96 @@ export function DriveBrowserView({
               ))}
             </div>
           ) : visibleFiles.length === 0 ? (
-            <div className="p-10 text-center">
-              <p className="text-sm font-medium text-slate-200">
-                No folders, ROMs, or save files found here
-              </p>
-              <p className="mt-1.5 text-xs text-slate-400">
-                Supported ROMs include .nes, .sfc, .smc, .gba, .gb, .gbc, .md, .n64, .z64, .pce,
-                .sms, .gg, .a26, .chd, and .zip.
-              </p>
+            <div className="p-10 text-center space-y-4">
+              <div>
+                <p className="text-sm font-medium text-slate-200">
+                  {missingReadScope
+                    ? 'Google Drive read permission was not granted'
+                    : hiddenCount > 0
+                      ? `No recognized ROMs or saves here (${hiddenCount} other file${hiddenCount === 1 ? '' : 's'} hidden)`
+                      : 'No folders, ROMs, or save files found here'}
+                </p>
+                <p className="mt-1.5 text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                  {missingReadScope
+                    ? 'Only files created by XRetroDeck are visible right now. Re-authorize Google Drive and make sure the "See and download all your Google Drive files" checkbox is checked.'
+                    : 'Supported formats include .nes, .sfc, .smc, .gb, .gbc, .gba, .nds, .vb, .min, .ngp, .ngc, .ws, .wsc, .lnx, .md, .32x, .sms, .gg, .sg, .pce, .sgx, .n64, .z64, .chd, .pbp, .cue, .iso, .a26, .a52, .a78, .col, .int, .vec, .mx1/.mx2, .p8, .zip, and .7z.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {missingReadScope && onReauthorizeDrive && (
+                  <button
+                    type="button"
+                    data-focusable="true"
+                    onClick={onReauthorizeDrive}
+                    className="rounded-lg bg-[#107C10] px-4 py-2 text-xs font-semibold text-white hover:bg-[#169C16]"
+                  >
+                    Grant Full Drive Access
+                  </button>
+                )}
+                {hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    data-focusable="true"
+                    onClick={() => setShowAllFiles(true)}
+                    className="rounded-lg border border-white/15 bg-[#1D232E] px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-[#252D3B]"
+                  >
+                    Show All {hiddenCount} File{hiddenCount === 1 ? '' : 's'}
+                  </button>
+                )}
+                {breadcrumbs.length > 1 && searchScope === 'folder' && (
+                  <>
+                    <button
+                      type="button"
+                      data-focusable="true"
+                      onClick={() => setBreadcrumbs([{ id: 'root', name: 'My Drive' }])}
+                      className="rounded-lg border border-white/15 bg-[#1D232E] px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-[#252D3B]"
+                    >
+                      Go to My Drive
+                    </button>
+                    {pinnedFolder?.id === currentFolder.id && (
+                      <button
+                        type="button"
+                        data-focusable="true"
+                        onClick={handleTogglePin}
+                        className="rounded-lg border border-white/15 bg-[#1D232E] px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-[#252D3B]"
+                      >
+                        Unpin Folder
+                      </button>
+                    )}
+                  </>
+                )}
+                {searchScope === 'folder' && !missingReadScope && (
+                  <>
+                    <button
+                      type="button"
+                      data-focusable="true"
+                      onClick={() => setSearchScope('shared')}
+                      className="rounded-lg border border-white/15 bg-[#1D232E] px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-[#252D3B]"
+                    >
+                      Browse Shared with Me
+                    </button>
+                    <button
+                      type="button"
+                      data-focusable="true"
+                      onClick={() => setSearchScope('all-roms')}
+                      className="rounded-lg border border-white/15 bg-[#1D232E] px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-[#252D3B]"
+                    >
+                      Search All ROMs
+                    </button>
+                    {onReauthorizeDrive && (
+                      <button
+                        type="button"
+                        data-focusable="true"
+                        onClick={onReauthorizeDrive}
+                        className="rounded-lg border border-white/15 bg-[#1D232E] px-3.5 py-2 text-xs font-medium text-emerald-300 hover:bg-[#252D3B]"
+                      >
+                        Re-check Drive Permissions
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
           ) : (
             visibleFiles.map((file) => {

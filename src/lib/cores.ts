@@ -103,6 +103,16 @@ export const CORES: Record<string, CoreDescriptor> = {
   mame2003: { id: 'mame2003', name: 'MAME 2003', systemLabel: 'Arcade', sramExtension: 'srm' },
   mame2000: { id: 'mame2000', name: 'MAME 2000', systemLabel: 'Arcade (Lightweight)', sramExtension: 'srm' },
   neocd: { id: 'neocd', name: 'NeoCD', systemLabel: 'Neo Geo CD', sramExtension: 'srm' },
+  // Classic Home / Handheld Additions
+  melonds: { id: 'melonds', name: 'melonDS', systemLabel: 'Nintendo DS', sramExtension: 'sav' },
+  desmume: { id: 'desmume', name: 'DeSmuME', systemLabel: 'Nintendo DS', sramExtension: 'sav' },
+  pokemini: { id: 'pokemini', name: 'PokeMini', systemLabel: 'Pokémon Mini', sramExtension: 'srm' },
+  a5200: { id: 'a5200', name: 'a5200', systemLabel: 'Atari 5200', sramExtension: 'srm' },
+  prosystem: { id: 'prosystem', name: 'ProSystem', systemLabel: 'Atari 7800', sramExtension: 'srm' },
+  freeintv: { id: 'freeintv', name: 'FreeIntv', systemLabel: 'Intellivision', sramExtension: 'srm' },
+  vecx: { id: 'vecx', name: 'VecX', systemLabel: 'Vectrex', sramExtension: 'srm' },
+  bluemsx: { id: 'bluemsx', name: 'blueMSX', systemLabel: 'MSX / Coleco / SG-1000', sramExtension: 'srm' },
+  fmsx: { id: 'fmsx', name: 'fMSX', systemLabel: 'MSX / MSX2', sramExtension: 'srm' },
   // Engines / Homebrew
   prboom: { id: 'prboom', name: 'PrBoom', systemLabel: 'Doom Engine', sramExtension: 'srm' },
   nxengine: { id: 'nxengine', name: 'NXEngine', systemLabel: 'Cave Story', sramExtension: 'srm' },
@@ -434,49 +444,125 @@ export const SYSTEMS: Record<SystemId, SystemDescriptor> = {
     id: 'nes',
     label: 'Nintendo Entertainment System',
     shortLabel: 'NES',
-    extensions: ['.nes', '.fds', '.unf', '.unif'],
+    extensions: ['.nes', '.fds', '.unf', '.unif', '.nes2'],
     defaultCore: 'fceumm',
-    alternateCores: ['nestopia'],
+    alternateCores: ['nestopia', 'quicknes'],
+    biosHint: 'FDS games require disksys.rom in BIOS cache',
   },
   snes: {
     id: 'snes',
     label: 'Super Nintendo',
     shortLabel: 'SNES',
-    extensions: ['.sfc', '.smc', '.fig', '.swc'],
+    extensions: ['.sfc', '.smc', '.fig', '.swc', '.bs'],
     defaultCore: 'snes9x',
     alternateCores: ['snes9x2010', 'snes9x2005', 'snes9x2002'],
-  },
-  gba: {
-    id: 'gba',
-    label: 'Game Boy Advance',
-    shortLabel: 'GBA',
-    extensions: ['.gba'],
-    defaultCore: 'mgba',
-    alternateCores: [],
-  },
-  gbc: {
-    id: 'gbc',
-    label: 'Game Boy Color',
-    shortLabel: 'GBC',
-    extensions: ['.gbc'],
-    defaultCore: 'gambatte',
-    alternateCores: ['mgba'],
   },
   gb: {
     id: 'gb',
     label: 'Game Boy',
     shortLabel: 'GB',
-    extensions: ['.gb'],
+    extensions: ['.gb', '.dmg'],
     defaultCore: 'gambatte',
-    alternateCores: ['mgba'],
+    alternateCores: ['mgba', 'gearboy', 'DoubleCherryGB'],
+  },
+  gbc: {
+    id: 'gbc',
+    label: 'Game Boy Color',
+    shortLabel: 'GBC',
+    extensions: ['.gbc', '.sgb'],
+    defaultCore: 'gambatte',
+    alternateCores: ['mgba', 'gearboy', 'DoubleCherryGB'],
+  },
+  gba: {
+    id: 'gba',
+    label: 'Game Boy Advance',
+    shortLabel: 'GBA',
+    extensions: ['.gba', '.agb'],
+    defaultCore: 'mgba',
+    alternateCores: [],
+  },
+  nds: {
+    id: 'nds',
+    label: 'Nintendo DS',
+    shortLabel: 'NDS',
+    extensions: ['.nds'],
+    defaultCore: 'melonds',
+    alternateCores: ['desmume'],
+    biosHint: 'Optional bios7.bin / bios9.bin / firmware.bin improve compatibility',
+  },
+  vb: {
+    id: 'vb',
+    label: 'Virtual Boy',
+    shortLabel: 'VB',
+    extensions: ['.vb', '.vboy'],
+    defaultCore: 'mednafen_vb',
+    alternateCores: [],
+  },
+  pokemini: {
+    id: 'pokemini',
+    label: 'Pokémon Mini',
+    shortLabel: 'PokeMini',
+    extensions: ['.min'],
+    defaultCore: 'pokemini',
+    alternateCores: [],
+  },
+  gw: {
+    id: 'gw',
+    label: 'Game & Watch',
+    shortLabel: 'G&W',
+    extensions: ['.mgw'],
+    defaultCore: 'gw',
+    alternateCores: [],
+  },
+  ngp: {
+    id: 'ngp',
+    label: 'Neo Geo Pocket / Color',
+    shortLabel: 'NGP/C',
+    extensions: ['.ngp', '.ngc', '.npc'],
+    defaultCore: 'mednafen_ngp',
+    alternateCores: [],
+  },
+  neocd: {
+    id: 'neocd',
+    label: 'Neo Geo CD',
+    shortLabel: 'NeoCD',
+    extensions: ['.chd', '.cue'],
+    defaultCore: 'neocd',
+    alternateCores: [],
+    biosHint: 'Requires neocd_z.rom / neocd.bin BIOS in BIOS cache',
+  },
+  wswan: {
+    id: 'wswan',
+    label: 'WonderSwan / Color',
+    shortLabel: 'WS/C',
+    extensions: ['.ws', '.wsc', '.pc2'],
+    defaultCore: 'mednafen_wswan',
+    alternateCores: [],
+  },
+  lynx: {
+    id: 'lynx',
+    label: 'Atari Lynx',
+    shortLabel: 'Lynx',
+    extensions: ['.lnx', '.lyx'],
+    defaultCore: 'mednafen_lynx',
+    alternateCores: ['handy'],
+    biosHint: 'Optional lynxboot.img BIOS improves compatibility',
   },
   genesis: {
     id: 'genesis',
     label: 'Sega Genesis / Mega Drive',
     shortLabel: 'Genesis',
-    extensions: ['.md', '.gen', '.smd', '.32x'],
+    extensions: ['.md', '.gen', '.smd'],
     defaultCore: 'genesis_plus_gx',
-    alternateCores: ['picodrive'],
+    alternateCores: ['genesis_plus_gx_wide', 'picodrive', 'clownmdemu'],
+  },
+  sega32x: {
+    id: 'sega32x',
+    label: 'Sega 32X',
+    shortLabel: '32X',
+    extensions: ['.32x'],
+    defaultCore: 'picodrive',
+    alternateCores: [],
   },
   sms: {
     id: 'sms',
@@ -484,7 +570,7 @@ export const SYSTEMS: Record<SystemId, SystemDescriptor> = {
     shortLabel: 'SMS',
     extensions: ['.sms'],
     defaultCore: 'genesis_plus_gx',
-    alternateCores: ['picodrive'],
+    alternateCores: ['gearsystem', 'picodrive'],
   },
   gg: {
     id: 'gg',
@@ -492,7 +578,15 @@ export const SYSTEMS: Record<SystemId, SystemDescriptor> = {
     shortLabel: 'GG',
     extensions: ['.gg'],
     defaultCore: 'genesis_plus_gx',
-    alternateCores: [],
+    alternateCores: ['gearsystem'],
+  },
+  sg1000: {
+    id: 'sg1000',
+    label: 'Sega SG-1000',
+    shortLabel: 'SG-1000',
+    extensions: ['.sg'],
+    defaultCore: 'gearsystem',
+    alternateCores: ['genesis_plus_gx', 'bluemsx'],
   },
   pce: {
     id: 'pce',
@@ -500,7 +594,16 @@ export const SYSTEMS: Record<SystemId, SystemDescriptor> = {
     shortLabel: 'PCE',
     extensions: ['.pce'],
     defaultCore: 'mednafen_pce_fast',
-    alternateCores: [],
+    alternateCores: ['geargrafx'],
+    biosHint: 'CD games require syscard3.pce in BIOS cache',
+  },
+  supergrafx: {
+    id: 'supergrafx',
+    label: 'PC Engine SuperGrafx',
+    shortLabel: 'SGX',
+    extensions: ['.sgx'],
+    defaultCore: 'geargrafx',
+    alternateCores: ['mednafen_pce_fast'],
   },
   n64: {
     id: 'n64',
@@ -514,19 +617,19 @@ export const SYSTEMS: Record<SystemId, SystemDescriptor> = {
     id: 'ps1',
     label: 'PlayStation',
     shortLabel: 'PS1',
-    extensions: ['.chd', '.pbp', '.cue', '.iso'],
+    extensions: ['.chd', '.pbp', '.cue', '.iso', '.m3u'],
     defaultCore: 'pcsx_rearmed',
     alternateCores: [],
     biosHint: 'Optional scph5501.bin / scph1001.bin improves compatibility',
   },
-  arcade: {
-    id: 'arcade',
-    label: 'Arcade (FBNeo)',
-    shortLabel: 'Arcade',
-    extensions: ['.zip'],
-    defaultCore: 'fbneo',
-    alternateCores: ['fbalpha2012', 'fbalpha2012_cps1', 'fbalpha2012_cps2', 'fbalpha2012_neogeo', 'mame2003_plus', 'mame2000'],
-    biosHint: 'Neo Geo games require neogeo.zip in BIOS cache',
+  '3do': {
+    id: '3do',
+    label: '3DO Interactive',
+    shortLabel: '3DO',
+    extensions: ['.iso', '.chd', '.cue'],
+    defaultCore: 'opera',
+    alternateCores: [],
+    biosHint: 'Requires panafz10.bin or panafz1.bin BIOS in BIOS cache',
   },
   atari2600: {
     id: 'atari2600',
@@ -535,6 +638,82 @@ export const SYSTEMS: Record<SystemId, SystemDescriptor> = {
     extensions: ['.a26'],
     defaultCore: 'stella2014',
     alternateCores: [],
+  },
+  atari5200: {
+    id: 'atari5200',
+    label: 'Atari 5200',
+    shortLabel: 'A5200',
+    extensions: ['.a52'],
+    defaultCore: 'a5200',
+    alternateCores: [],
+    biosHint: 'Requires 5200.rom BIOS in BIOS cache',
+  },
+  atari7800: {
+    id: 'atari7800',
+    label: 'Atari 7800',
+    shortLabel: 'A7800',
+    extensions: ['.a78'],
+    defaultCore: 'prosystem',
+    alternateCores: [],
+  },
+  coleco: {
+    id: 'coleco',
+    label: 'ColecoVision',
+    shortLabel: 'Coleco',
+    extensions: ['.col', '.cv'],
+    defaultCore: 'gearcoleco',
+    alternateCores: ['bluemsx'],
+    biosHint: 'Requires colecovision.rom BIOS in BIOS cache',
+  },
+  intellivision: {
+    id: 'intellivision',
+    label: 'Mattel Intellivision',
+    shortLabel: 'INTV',
+    extensions: ['.int', '.itv'],
+    defaultCore: 'freeintv',
+    alternateCores: [],
+    biosHint: 'Requires exec.bin and grom.bin BIOS in BIOS cache',
+  },
+  vectrex: {
+    id: 'vectrex',
+    label: 'Vectrex',
+    shortLabel: 'Vectrex',
+    extensions: ['.vec'],
+    defaultCore: 'vecx',
+    alternateCores: [],
+  },
+  msx: {
+    id: 'msx',
+    label: 'MSX / MSX2',
+    shortLabel: 'MSX',
+    extensions: ['.mx1', '.mx2', '.dsk'],
+    defaultCore: 'bluemsx',
+    alternateCores: ['fmsx'],
+  },
+  pico8: {
+    id: 'pico8',
+    label: 'PICO-8 Fantasy Console',
+    shortLabel: 'PICO-8',
+    extensions: ['.p8'],
+    defaultCore: 'retro8',
+    alternateCores: [],
+  },
+  arcade: {
+    id: 'arcade',
+    label: 'Arcade (FBNeo)',
+    shortLabel: 'Arcade',
+    extensions: ['.zip', '.7z'],
+    defaultCore: 'fbneo',
+    alternateCores: [
+      'fbalpha2012',
+      'fbalpha2012_cps1',
+      'fbalpha2012_cps2',
+      'fbalpha2012_neogeo',
+      'mame2003_plus',
+      'mame2003',
+      'mame2000',
+    ],
+    biosHint: 'Neo Geo games require neogeo.zip in BIOS cache',
   },
 };
 
@@ -545,6 +724,8 @@ export function isHeavyCore(coreId: LibretroCoreId): boolean {
   return (
     coreId === 'mupen64plus_next' ||
     coreId === 'pcsx_rearmed' ||
+    coreId === 'melonds' ||
+    coreId === 'desmume' ||
     coreId === 'fbneo' ||
     coreId === 'mame2003_plus' ||
     coreId === 'mame2003' ||
@@ -562,11 +743,34 @@ export function isXboxEdgeBrowser(): boolean {
 export const ROM_EXTENSIONS = new Set<string>([
   ...Object.values(SYSTEMS).flatMap((s) => s.extensions),
   '.bin',
+  '.rom',
 ]);
 
-export const SAVE_EXTENSIONS = new Set<string>(['.srm', '.sav', '.state', '.st0', '.st1', '.st2', '.st3', '.st4']);
+export const SAVE_EXTENSIONS = new Set<string>([
+  '.srm',
+  '.sav',
+  '.state',
+  '.st0',
+  '.st1',
+  '.st2',
+  '.st3',
+  '.st4',
+  '.ngf',
+  '.eep',
+  '.fla',
+  '.rtc',
+  '.dsv',
+]);
 
-export const BIOS_EXTENSIONS = new Set<string>(['.bios', '.rom', '.dat', '.ic1', '.ic2', '.bios7', '.bios9']);
+export const BIOS_EXTENSIONS = new Set<string>([
+  '.bios',
+  '.dat',
+  '.ic1',
+  '.ic2',
+  '.bios7',
+  '.bios9',
+  '.img',
+]);
 
 const KNOWN_BIOS_FILES = new Set<string>([
   'scph5500.bin',
@@ -576,12 +780,24 @@ const KNOWN_BIOS_FILES = new Set<string>([
   'scph7001.bin',
   'psxonpsp660.bin',
   'neogeo.zip',
+  'neocd_z.rom',
+  'neocd.bin',
   'disksys.rom',
   'syscard3.pce',
   'gba_bios.bin',
   'gb_bios.bin',
   'gbc_bios.bin',
   'sgb_bios.bin',
+  'bios7.bin',
+  'bios9.bin',
+  'firmware.bin',
+  'lynxboot.img',
+  'colecovision.rom',
+  '5200.rom',
+  'exec.bin',
+  'grom.bin',
+  'panafz10.bin',
+  'panafz1.bin',
   'bios_cd_u.bin',
   'bios_cd_e.bin',
   'bios_cd_j.bin',
@@ -595,11 +811,19 @@ const KNOWN_BIOS_FILES = new Set<string>([
 export const KNOWN_BIOS_BY_SYSTEM: Partial<Record<SystemId, string[]>> = {
   ps1: ['scph5501.bin', 'scph5500.bin', 'scph5502.bin', 'scph1001.bin', 'psxonpsp660.bin'],
   arcade: ['neogeo.zip'],
+  neocd: ['neocd_z.rom', 'neocd.bin'],
   pce: ['syscard3.pce'],
+  supergrafx: ['syscard3.pce'],
   nes: ['disksys.rom'],
   gba: ['gba_bios.bin'],
   gbc: ['gbc_bios.bin'],
   gb: ['gb_bios.bin'],
+  nds: ['bios7.bin', 'bios9.bin', 'firmware.bin'],
+  lynx: ['lynxboot.img'],
+  coleco: ['colecovision.rom'],
+  atari5200: ['5200.rom'],
+  intellivision: ['exec.bin', 'grom.bin'],
+  '3do': ['panafz10.bin', 'panafz1.bin'],
   genesis: ['bios_CD_U.bin', 'bios_CD_E.bin', 'bios_CD_J.bin'],
   sms: ['bios_U.sms', 'bios_E.sms', 'bios_J.sms'],
   gg: ['bios.gg'],
@@ -657,7 +881,28 @@ export function detectSystemFromFileName(fileName: string, folderHint?: string):
   const ext = getExtension(fileName);
   const hint = (folderHint || '').toLowerCase();
 
-  if (ext === '.zip' || ext === '.bin') {
+  if (ext === '.zip' || ext === '.7z' || ext === '.bin' || ext === '.rom' || ext === '.chd' || ext === '.cue' || ext === '.iso') {
+    if (hint.includes('ngp') || hint.includes('ngc') || hint.includes('neo geo pocket') || hint.includes('neogeo pocket')) return 'ngp';
+    if (hint.includes('neocd') || hint.includes('neo geo cd') || hint.includes('neogeo cd')) return 'neocd';
+    if (hint.includes('wswan') || hint.includes('wonderswan')) return 'wswan';
+    if (hint.includes('lynx')) return 'lynx';
+    if (hint.includes('virtual boy') || hint.includes('vboy') || /\bvb\b/.test(hint)) return 'vb';
+    if (hint.includes('pokemini') || hint.includes('pokemon mini')) return 'pokemini';
+    if (hint.includes('nds') || hint.includes('nintendo ds')) return 'nds';
+    if (hint.includes('3do')) return '3do';
+    if (hint.includes('32x')) return 'sega32x';
+    if (hint.includes('sg-1000') || hint.includes('sg1000')) return 'sg1000';
+    if (hint.includes('sms') || hint.includes('master system')) return 'sms';
+    if (hint.includes('game gear') || /\bgg\b/.test(hint)) return 'gg';
+    if (hint.includes('supergrafx') || /\bsgx\b/.test(hint)) return 'supergrafx';
+    if (hint.includes('pce') || hint.includes('pc engine') || hint.includes('turbografx')) return 'pce';
+    if (hint.includes('coleco')) return 'coleco';
+    if (hint.includes('intellivision') || hint.includes('intv')) return 'intellivision';
+    if (hint.includes('vectrex')) return 'vectrex';
+    if (hint.includes('msx')) return 'msx';
+    if (hint.includes('7800')) return 'atari7800';
+    if (hint.includes('5200')) return 'atari5200';
+    if (hint.includes('2600') || hint.includes('atari')) return 'atari2600';
     if (hint.includes('snes') || hint.includes('super')) return 'snes';
     if (hint.includes('nes') && !hint.includes('snes') && !hint.includes('genesis')) return 'nes';
     if (hint.includes('gba') || hint.includes('advance')) return 'gba';
@@ -666,7 +911,8 @@ export function detectSystemFromFileName(fileName: string, folderHint?: string):
     if (hint.includes('genesis') || hint.includes('mega')) return 'genesis';
     if (hint.includes('n64')) return 'n64';
     if (hint.includes('ps1') || hint.includes('psx') || hint.includes('playstation')) return 'ps1';
-    if (ext === '.bin') return 'genesis';
+    if (ext === '.chd' || ext === '.cue' || ext === '.iso') return 'ps1';
+    if (ext === '.bin' || ext === '.rom') return 'genesis';
     return 'arcade';
   }
 

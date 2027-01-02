@@ -11,6 +11,9 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  BIOS_EXTENSIONS,
+  ROM_EXTENSIONS,
+  SAVE_EXTENSIONS,
   SYSTEMS,
   XBOX_MAX_SINGLE_ROM_BYTES,
   XBOX_ROM_WARNING_BYTES,
@@ -439,7 +442,7 @@ export function LibraryView({
         type="file"
         multiple
         className="hidden"
-        accept=".nes,.sfc,.smc,.gba,.gb,.gbc,.md,.gen,.bin,.sms,.gg,.pce,.n64,.z64,.v64,.a26,.zip,.chd,.pbp,.srm,.sav"
+        accept={[...ROM_EXTENSIONS, ...SAVE_EXTENSIONS, ...BIOS_EXTENSIONS].join(',')}
         onChange={(e) => {
           void handleImportFiles(e.target.files);
           e.target.value = '';

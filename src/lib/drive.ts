@@ -4,6 +4,9 @@ import { getBaseName, isBiosFileName, isRomFileName, isSaveFileName } from './co
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
+const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
+const DRIVE_FILE_FIELDS =
+  'id,name,mimeType,size,modifiedTime,parents,md5Checksum,shortcutDetails(targetId,targetMimeType)';
 export const DEFAULT_SAVES_FOLDER_NAME = 'XRetroDeck Saves';
 const LEGACY_SAVES_FOLDER_NAME = 'Xbox RetroDeck Saves';
 export const CONFIG_FILE_NAME = 'xretrodeck-config.json';
@@ -38,15 +41,20 @@ function isWriteAccessDenied(err: unknown): boolean {
 }
 
 function mapDriveFile(raw: any): DriveFileItem {
+  const isShortcut = raw.mimeType === SHORTCUT_MIME && raw.shortcutDetails?.targetId;
+  const resolvedId = isShortcut ? String(raw.shortcutDetails.targetId) : raw.id;
+  const resolvedMime = isShortcut
+    ? String(raw.shortcutDetails.targetMimeType || 'application/octet-stream')
+    : raw.mimeType || 'application/octet-stream';
   return {
-    id: raw.id,
+    id: resolvedId,
     name: raw.name || 'XRetroDeck',
-    mimeType: raw.mimeType || 'application/octet-stream',
+    mimeType: resolvedMime,
     size: Number(raw.size || 0),
     modifiedTime: raw.modifiedTime || new Date().toISOString(),
     parents: raw.parents,
     md5Checksum: raw.md5Checksum,
-    isFolder: raw.mimeType === FOLDER_MIME,
+    isFolder: resolvedMime === FOLDER_MIME,
   };
 }
 
@@ -93,7 +101,7 @@ export async function listDriveFolder(
     q: query,
     pageSize: '200',
     orderBy: 'folder,name_natural',
-    fields: 'nextPageToken,files(id,name,mimeType,size,modifiedTime,parents,md5Checksum)',
+    fields: `nextPageToken,files(${DRIVE_FILE_FIELDS})`,
     includeItemsFromAllDrives: 'true',
     supportsAllDrives: 'true',
   });
@@ -103,6 +111,23 @@ export async function listDriveFolder(
   const data = await res.json();
   const files = Array.isArray(data.files) ? data.files.map(mapDriveFile) : [];
   return { files, nextPageToken: data.nextPageToken };
+}
+
+export async function listSharedWithMe(
+  accessToken: string
+): Promise<DriveFileItem[]> {
+  const params = new URLSearchParams({
+    q: 'sharedWithMe = true and trashed = false',
+    pageSize: '200',
+    orderBy: 'folder,name_natural',
+    fields: `files(${DRIVE_FILE_FIELDS})`,
+    includeItemsFromAllDrives: 'true',
+    supportsAllDrives: 'true',
+  });
+
+  const res = await driveFetch(`${DRIVE_API_BASE}/files?${params.toString()}`, accessToken);
+  const data = await res.json();
+  return Array.isArray(data.files) ? data.files.map(mapDriveFile) : [];
 }
 
 export async function searchDriveFiles(
@@ -122,7 +147,7 @@ export async function searchDriveFiles(
     q: clauses.join(' and '),
     pageSize: '150',
     orderBy: 'modifiedTime desc',
-    fields: 'files(id,name,mimeType,size,modifiedTime,parents,md5Checksum)',
+    fields: `files(${DRIVE_FILE_FIELDS})`,
     includeItemsFromAllDrives: 'true',
     supportsAllDrives: 'true',
   });
